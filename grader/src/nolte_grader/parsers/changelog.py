@@ -77,6 +77,10 @@ class FieldEdit:
     to_value: str | None
     actor_account_id: str
     history_id: str
+    # accountId of the new/old value for user-typed fields (Jira changelog `to`/`from`).
+    # `to_value`/`from_value` carry the display name (`toString`/`fromString`).
+    to_account_id: str | None = None
+    from_account_id: str | None = None
 
     def _sort_key(self) -> tuple[datetime, str, str, str]:
         return (self.timestamp, self.field_name, self.from_value or "", self.to_value or "")
@@ -186,17 +190,33 @@ class ParsedChangelog:
         ]
 
     def spec_approver_at_ready_transition(self, spec_approver_field_name: str) -> str | None:
-        """Return the Spec Approver field value set at the commitment gate.
+        """Return the Spec Approver in force at the commitment gate.
 
-        Looks in the same changelog entry as the configured commitment transition.
-        Returns ``to_value`` if found.
+        Jira records the Spec Approver field edit and the Done Specifying →
+        In Implementation status transition as *separate* changelog entries,
+        usually a few seconds apart, even when set in one user action. Matching
+        only the same entry therefore misses approvers set at the gate. Instead
+        we return the value effective *at or before* the commitment transition —
+        the last approver edit whose timestamp is ``<= commit_ts``. Edits made
+        after commitment are ignored (anti-retroactive).
+
+        Returns the approver's accountId (changelog ``to``) when present, falling
+        back to the display name (``to_value``) for inputs that carry the
+        identifier there. Returns None when the field was never set by commit
+        time, was cleared, or there is no commitment transition.
         """
         gate = self.transitions_from_to(self.commit_from, self.commit_to)
         if not gate:
             return None
-        history_id = gate[0].history_id
-        edits = self.field_edits_in_same_entry(history_id, spec_approver_field_name)
-        return edits[0].to_value if edits else None
+        commit_ts = gate[0].timestamp
+        prior = [
+            e for e in self.field_edits_for(spec_approver_field_name)
+            if e.timestamp <= commit_ts
+        ]
+        if not prior:
+            return None
+        last = prior[-1]
+        return last.to_account_id or last.to_value
 
     # ------------------------------------------------------------------
     # Historical description reconstruction
@@ -372,6 +392,8 @@ def parse_changelog(
                         to_value=to_string,
                         actor_account_id=actor_id,
                         history_id=history_id,
+                        to_account_id=item.get("to"),
+                        from_account_id=item.get("from"),
                     )
                 )
 

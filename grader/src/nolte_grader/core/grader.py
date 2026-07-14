@@ -30,10 +30,6 @@ from nolte_grader.evaluators import (
     eval_w1,
     eval_d1,
     eval_d4,
-    eval_d5,
-    eval_d6,
-    eval_d7,
-    eval_d8,
     eval_d9,
     eval_d10,
     eval_u7,
@@ -62,15 +58,99 @@ log = get_logger(__name__)
 
 # Dimensions that are J-only in this build (no deterministic part).
 # They are skipped silently in commit 6; the judge runner adds them in commit 7+.
-_JUDGE_ONLY_DIMS = frozenset({"Y1", "Y2", "U9", "U11", "C2", "D2", "D3"})
+# NOS-164: D3 removed from grading.
+_JUDGE_ONLY_DIMS = frozenset({"Y1", "Y2", "U9", "U11", "C2", "D2"})
 
 # Dimensions whose Y3 overall represents the deterministic gate only (Y3.a).
 # Y3.b (judge quality) is added when the judge runner is wired.
 _SIX_YES_CODES = ("Y1", "Y2", "Y3", "Y4", "Y5", "Y6")
-_UPSTREAM_CODES = ("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "U7", "U8", "U9", "U10", "U11", "U12", "C1", "C2", "C3", "W1")
+# NOS-164: U10 relocated to the downstream/completion group.
+_UPSTREAM_CODES = ("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "U7", "U8", "U9", "U11", "U12", "C1", "C2", "C3", "W1")
 _COMMITMENT_CODES = ("C1", "C2", "C3")
 _WORKFLOW_CODES = ("W1",)
-_DOWNSTREAM_CODES = ("D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10")
+# NOS-164: D5, D6, D7, D8 removed; U10 added as a downstream/completion gate.
+_DOWNSTREAM_CODES = ("U10", "D1", "D2", "D4", "D9", "D10")
+
+# NOS-164: fixed evidence-code taxonomy per judge dimension, mapping each code to
+# its verdict. The verdict is DERIVED from the (validated) evidence code rather
+# than trusting the model's ``verdict`` field, which the model tends to hedge to
+# INSUFFICIENT_EVIDENCE even when it names a definite code. A code outside the
+# dimension's taxonomy is remapped to EVIDENCE_INSUFFICIENT_TO_JUDGE (never crashes).
+_UNIVERSAL_JUDGE_CODES: dict[str, Verdict] = {
+    "INSUFFICIENT_EVIDENCE": Verdict.INSUFFICIENT_EVIDENCE,
+    "EVIDENCE_INSUFFICIENT_TO_JUDGE": Verdict.INSUFFICIENT_EVIDENCE,
+    "NOT_APPLICABLE": Verdict.NOT_APPLICABLE,
+}
+_JUDGE_EVIDENCE_TAXONOMY: dict[str, dict[str, Verdict]] = {
+    "Y1": {
+        "BUSINESS_OBJECTIVE_PRESENT": Verdict.PASS,
+        "BUSINESS_OBJECTIVE_MISSING": Verdict.FAIL,
+        "BUSINESS_OBJECTIVE_WEAK": Verdict.FAIL,
+        "BUSINESS_OBJECTIVE_NO_MECHANISM": Verdict.FAIL,
+    },
+    "Y2": {
+        "IMPACT_HAS_METRIC_THRESHOLD_AND_OBSERVATION": Verdict.PASS,
+        "IMPACT_MISSING_METRIC": Verdict.FAIL,
+        "IMPACT_MISSING_OBSERVATION_POINT": Verdict.FAIL,
+        "IMPACT_MISSING_THRESHOLD": Verdict.FAIL,
+        "IMPACT_SECTION_EMPTY": Verdict.FAIL,
+        "IMPACT_VAGUE_OR_ASPIRATIONAL": Verdict.FAIL,
+    },
+    "C2": {
+        "SCENARIOS_COVER_CORE_RULE": Verdict.PASS,
+        "SCENARIOS_COVER_ONLY_EDGE_CASES": Verdict.FAIL,
+        "SCENARIOS_PLACEHOLDER_OR_EMPTY": Verdict.FAIL,
+        "SCENARIOS_NOT_GIVEN_WHEN_THEN": Verdict.FAIL,
+    },
+    "D2": {
+        "DESIGN_PRESENT_AS_REQUIRED": Verdict.PASS,
+        "DESIGN_NOT_REQUIRED_WORK_TRIVIAL": Verdict.PASS,
+        "DESIGN_MISSING_FOR_COMPLEX_WORK": Verdict.FAIL,
+    },
+    "U9": {
+        "DEFECT_MAPS_TO_SCENARIO": Verdict.PASS,
+        "MAPS_TO_SCENARIO": Verdict.PASS,
+        "DEFECT_IS_SCOPE_EVOLUTION": Verdict.FAIL,
+        "SCOPE_EVOLUTION": Verdict.FAIL,
+        "DEFECT_DESCRIPTION_INSUFFICIENT": Verdict.INSUFFICIENT_EVIDENCE,
+    },
+    "U11": {
+        "TYPE_CORRECT": Verdict.PASS,
+        "TYPE_MISMATCH": Verdict.FAIL,
+    },
+}
+
+
+def _validate_judge_result(result: DimensionResult, dim: str) -> DimensionResult:
+    """Enforce the fixed evidence-code taxonomy for a judge dimension.
+
+    - Universal codes (INSUFFICIENT_EVIDENCE, NOT_APPLICABLE) pass through with
+      their canonical verdict.
+    - A code in the dimension's taxonomy has its verdict DERIVED from the code
+      (the model's own ``verdict`` field is ignored — it hedges unreliably).
+    - Any other code is remapped to EVIDENCE_INSUFFICIENT_TO_JUDGE with a warning.
+    Never raises.
+    """
+    taxonomy = _JUDGE_EVIDENCE_TAXONOMY.get(dim)
+    if taxonomy is None:
+        return result
+    code = result.evidence_code
+    if code in _UNIVERSAL_JUDGE_CODES:
+        return result.model_copy(update={"verdict": _UNIVERSAL_JUDGE_CODES[code]})
+    if code in taxonomy:
+        return result.model_copy(update={"verdict": taxonomy[code]})
+    log.warning(
+        "judge returned unrecognized evidence code — mapping to EVIDENCE_INSUFFICIENT_TO_JUDGE",
+        dimension=dim, returned_code=code,
+    )
+    return result.model_copy(update={
+        "verdict": Verdict.INSUFFICIENT_EVIDENCE,
+        "evidence_code": "EVIDENCE_INSUFFICIENT_TO_JUDGE",
+        "rationale": (
+            f"Judge returned unrecognized evidence code {code!r} for {dim}; "
+            f"mapped to insufficient evidence."
+        ),
+    })
 
 
 class Grader:
@@ -249,6 +329,12 @@ class Grader:
             if (st.get("fields") or {}).get("assignee")
         }
         builder_ids.discard("")
+        # NOS-164 (Y4): when the Story has no subtasks, the builder is the
+        # Story's own assignee.
+        if not builder_ids:
+            story_assignee_id = (fields.get("assignee") or {}).get("accountId", "")
+            if story_assignee_id:
+                builder_ids.add(story_assignee_id)
 
         # Custom field access (field ID from config)
         prod_ref = _get_field(fields, self._config.custom_fields.production_release_reference)
@@ -301,31 +387,7 @@ class Grader:
         # Open subtasks at Done Implementing (D4)
         open_at_done_impl = _open_subtask_keys_at(subtasks, done_implementing_ts, wf_kwargs)
 
-        # Test subtask (D5)
-        test_pattern = self._config.conventions.test_subtask_title_pattern
-        test_subtask = _find_test_subtask(subtasks, test_pattern)
-        test_found = test_subtask is not None
-        test_closed = False
-        test_description: str | None = None
-        if test_subtask is not None:
-            st_cl = parse_changelog(
-                (test_subtask.get("changelog") or {}).get("histories") or [],
-                **wf_kwargs,
-            )
-            test_closed = st_cl.done_timestamp() is not None
-            test_description = adf_to_text(
-                test_subtask.get("fields", {}).get("description")
-            ) or None
-
-        # Deploy reference (D6) — same field as Y5
-        deploy_reference = prod_ref
-
-        # WIP violations (D7): cross-issue data — not available per-issue; grader
-        # must be called from grade_by_window() which computes this from all issues.
-        # Per-issue grading defaults to no violation; override via rollup path.
-        per_eng_violations: list[date] = []
-        sys_violations: list[date] = []
-        has_wip_exception = False
+        # NOS-164: D5 (test subtask), D6 (deploy reference), D7 (WIP) removed.
 
         # Story defect count (D9)
         defect_count = sum(
@@ -340,20 +402,36 @@ class Grader:
         # Run deterministic evaluators
         dims: dict[str, DimensionResult] = {}
 
+        is_bug = issue_type == "Bug"
+
         if "Y3" in enabled:
-            dims["Y3"] = eval_y3a(desc_at_commit, commit_ts)
+            # NOS-164: Bugs do not carry Acceptance Criteria in our workflow.
+            if is_bug:
+                dims["Y3"] = DimensionResult(
+                    code="Y3", verdict=Verdict.NOT_APPLICABLE, evidence_code="NOT_APPLICABLE",
+                    rationale="Y3 not applicable to Bug issue type.")
+            else:
+                dims["Y3"] = eval_y3a(desc_at_commit, commit_ts)
         if "Y4" in enabled:
             dims["Y4"] = eval_y4(validator_id, builder_ids, team_size)
         if "Y5" in enabled:
             dims["Y5"] = eval_y5(prod_ref, done_ts, ref_after_done)
         if "Y6" in enabled:
-            dims["Y6"] = eval_y6(commit_ts, done_ts, self._config.thresholds.cycle_time_days)
+            # NOS-164: start point is the transition into In Implementation.
+            dims["Y6"] = eval_y6(impl_entry_ts, done_ts, self._config.thresholds.cycle_time_days)
         if "U7" in enabled:
             dims["U7"] = eval_u7(post_commit_edits)
         if "U8" in enabled:
             dims["U8"] = eval_u8(in_val_start, in_val_end, linked_types_times)
         if "U10" in enabled:
-            dims["U10"] = eval_u10(impact_link, link_resolvable=None)
+            # NOS-164: Impact Measurement Link is a downstream/completion gate —
+            # only evaluated once the Story is Done.
+            if done_ts is None:
+                dims["U10"] = DimensionResult(
+                    code="U10", verdict=Verdict.NOT_APPLICABLE, evidence_code="NOT_APPLICABLE",
+                    rationale="U10 evaluated only at completion (Done).")
+            else:
+                dims["U10"] = eval_u10(impact_link, link_resolvable=None)
         if "U12" in enabled:
             dims["U12"] = eval_u12(sections.get("risks"))
         if "C1" in enabled:
@@ -363,17 +441,20 @@ class Grader:
         if "C3" in enabled:
             dims["C3"] = eval_c3(spec_approver_id, authorized_ids, builder_ids)
         if "D1" in enabled:
-            dims["D1"] = eval_d1(subtask_creation_times, commit_ts)
+            # NOS-164: no subtasks → NOT_APPLICABLE (not FAIL).
+            if not subtasks:
+                dims["D1"] = DimensionResult(
+                    code="D1", verdict=Verdict.NOT_APPLICABLE, evidence_code="NOT_APPLICABLE",
+                    rationale="Story has no subtasks; D1 not applicable.")
+            else:
+                dims["D1"] = eval_d1(subtask_creation_times, commit_ts)
         if "D4" in enabled:
-            dims["D4"] = eval_d4(open_at_done_impl, done_implementing_ts)
-        if "D5" in enabled:
-            dims["D5"] = eval_d5(test_found, test_closed, test_description, done_implementing_ts)
-        if "D6" in enabled:
-            dims["D6"] = eval_d6(deploy_reference, done_implementing_ts)
-        if "D7" in enabled:
-            dims["D7"] = eval_d7(per_eng_violations, sys_violations, has_wip_exception, commit_ts)
-        if "D8" in enabled:
-            dims["D8"] = eval_d8(commit_ts, done_ts, self._config.thresholds.cycle_time_days)
+            if not subtasks:
+                dims["D4"] = DimensionResult(
+                    code="D4", verdict=Verdict.NOT_APPLICABLE, evidence_code="NOT_APPLICABLE",
+                    rationale="Story has no subtasks; D4 not applicable.")
+            else:
+                dims["D4"] = eval_d4(open_at_done_impl, done_implementing_ts)
         if "D9" in enabled:
             dims["D9"] = eval_d9(defect_count, done_implementing_ts)
         if "D10" in enabled:
@@ -396,6 +477,7 @@ class Grader:
                     epic_key=epic_key,
                     fields=fields,
                     subtasks=subtasks,
+                    design_artifact_field_id=self._config.custom_fields.design_artifact_link,
                 )
             )
 
@@ -464,6 +546,7 @@ def _run_judge_dimensions(
     epic_key: str | None,
     fields: dict[str, Any],
     subtasks: list[dict[str, Any]],
+    design_artifact_field_id: str | None = None,
 ) -> dict[str, DimensionResult]:
     """Build judge inputs per dimension and call the judge client.
 
@@ -476,21 +559,18 @@ def _run_judge_dimensions(
 
     # --- Y1 — Business objective nameable ----------------------------------
     if "Y1" in enabled:
-        epic_bo: str | None = None
-        if epic_key and jira is not None:
-            try:
-                epic_issue = jira.get_issue(epic_key)
-                epic_desc_raw = (epic_issue.get("fields") or {}).get("description")
-                epic_text = adf_to_text(epic_desc_raw)
-                epic_sections = extract_sections(epic_text)
-                epic_bo = epic_sections.get("business_objective")
-            except Exception:
-                epic_bo = None
-        if epic_key is not None:  # attempt judge even if section is missing
+        # NOS-164: read the Business Objective from the Story's OWN description,
+        # not the parent Epic. Missing section is a deterministic FAIL.
+        story_bo = sections.get("business_objective")
+        if not (story_bo or "").strip():
+            results["Y1"] = DimensionResult(
+                code="Y1", verdict=Verdict.FAIL,
+                evidence_code="BUSINESS_OBJECTIVE_MISSING",
+                rationale="No Business Objective section in the Story description.")
+        else:
             results["Y1"] = judge.judge(issue_key, "Y1", {
                 "story_key": issue_key,
-                "epic_key": epic_key,
-                "epic_business_objective_text": epic_bo or "",
+                "business_objective_text": story_bo,
             })
 
     # --- Y2 — Observable business difference describable -------------------
@@ -501,11 +581,16 @@ def _run_judge_dimensions(
         })
 
     # --- C2 — BDD quality at commitment ------------------------------------
-    if "C2" in enabled and commit_ts is not None:
+    # NOS-164: Bugs do not carry Scenarios/AC — C2 is not applicable to Bugs.
+    if "C2" in enabled and issue_type == "Bug":
+        results["C2"] = DimensionResult(
+            code="C2", verdict=Verdict.NOT_APPLICABLE, evidence_code="NOT_APPLICABLE",
+            rationale="C2 not applicable to Bug issue type.")
+    elif "C2" in enabled and commit_ts is not None:
         commit_sections = extract_sections(desc_at_commit)
+        # NOS-164: send only the Scenarios section to the judge (not AC).
         results["C2"] = judge.judge(issue_key, "C2", {
             "story_key": issue_key,
-            "acceptance_criteria_at_commit": commit_sections.get("acceptance_criteria") or "",
             "scenarios_at_commit": commit_sections.get("scenarios") or "",
         })
 
@@ -569,13 +654,19 @@ def _run_judge_dimensions(
 
     # --- D2 — Design artifact necessity and presence -----------------------
     if "D2" in enabled:
-        # design_artifact_link field ID is in fields by its resolved custom field ID;
-        # the field name key in config may be unresolved — check common field names too.
-        design_val = None
-        for candidate in ("Design Artifact Link", "design_artifact_link"):
-            design_val = fields.get(candidate)
-            if design_val:
-                break
+        # The Jira fields dict is keyed by field ID, so read by the resolved
+        # custom-field ID (config.custom_fields.design_artifact_link), matching
+        # how prod_ref / impact_link are read above. Fall back to display-name
+        # keys only if discovery never ran (ID still equals the human name).
+        design_val = (
+            _get_field(fields, design_artifact_field_id)
+            if design_artifact_field_id else None
+        )
+        if not design_val:
+            for candidate in ("Design Artifact Link", "design_artifact_link"):
+                design_val = fields.get(candidate)
+                if design_val:
+                    break
         results["D2"] = judge.judge(issue_key, "D2", {
             "story_key": issue_key,
             "story_title": title,
@@ -585,34 +676,12 @@ def _run_judge_dimensions(
             "design_artifact_present": "yes" if design_val else "no",
         })
 
-    # --- D3 — Violations surfaced, not absorbed ----------------------------
-    if "D3" in enabled:
-        # Collect all comments
-        raw_comments = (fields.get("comment") or {}).get("comments") or []
-        comment_parts: list[str] = []
-        for c in raw_comments:
-            author = (c.get("author") or {}).get("displayName", "?")
-            body = adf_to_text(c.get("body")) or ""
-            if body.strip():
-                comment_parts.append(f"[{author}]: {body.strip()}")
-        comments_text = "\n\n".join(comment_parts) if comment_parts else "(no comments)"
+    # D3 (Violations Surfaced) removed in NOS-164.
 
-        # Subtask summaries and descriptions
-        st_parts: list[str] = []
-        for st in subtasks:
-            st_fields = st.get("fields") or {}
-            st_key = st.get("key", "?")
-            st_title = st_fields.get("summary", "")
-            st_desc = adf_to_text(st_fields.get("description")) or ""
-            st_parts.append(f"[{st_key}] {st_title}\n{st_desc}".strip())
-        subtasks_text = "\n\n".join(st_parts) if st_parts else "(no subtasks)"
-
-        results["D3"] = judge.judge(issue_key, "D3", {
-            "story_key": issue_key,
-            "scenarios": sections.get("scenarios") or "",
-            "comments_concatenated": comments_text,
-            "subtasks_text": subtasks_text,
-        })
+    # NOS-164: enforce the fixed evidence-code taxonomy for every judge result.
+    for dim in list(results):
+        if dim in _JUDGE_EVIDENCE_TAXONOMY:
+            results[dim] = _validate_judge_result(results[dim], dim)
 
     return results
 

@@ -70,3 +70,40 @@ class TestPublicAPIContractExists:
     def test_grade_issues_empty_list_returns_empty(self, grader: Grader) -> None:
         result = grader.grade_issues([])
         assert result == []
+
+
+# ---------------------------------------------------------------------------
+# NOS-164 — judge evidence-code taxonomy validation
+# ---------------------------------------------------------------------------
+
+
+def test_validate_judge_result_passes_known_code() -> None:
+    from nolte_grader.core.grader import _validate_judge_result
+    from nolte_grader.core.models import DimensionResult, Verdict
+
+    r = DimensionResult(code="Y1", verdict=Verdict.PASS,
+                        evidence_code="BUSINESS_OBJECTIVE_PRESENT", rationale="ok")
+    out = _validate_judge_result(r, "Y1")
+    assert out.evidence_code == "BUSINESS_OBJECTIVE_PRESENT"
+    assert out.verdict == Verdict.PASS
+
+
+def test_validate_judge_result_remaps_unknown_code() -> None:
+    from nolte_grader.core.grader import _validate_judge_result
+    from nolte_grader.core.models import DimensionResult, Verdict
+
+    r = DimensionResult(code="Y1", verdict=Verdict.PASS,
+                        evidence_code="TOTALLY_MADE_UP_CODE", rationale="hallucinated")
+    out = _validate_judge_result(r, "Y1")
+    assert out.evidence_code == "EVIDENCE_INSUFFICIENT_TO_JUDGE"
+    assert out.verdict == Verdict.INSUFFICIENT_EVIDENCE
+
+
+def test_validate_judge_result_allows_universal_codes() -> None:
+    from nolte_grader.core.grader import _validate_judge_result
+    from nolte_grader.core.models import DimensionResult, Verdict
+
+    r = DimensionResult(code="C2", verdict=Verdict.INSUFFICIENT_EVIDENCE,
+                        evidence_code="INSUFFICIENT_EVIDENCE", rationale="no scenarios")
+    out = _validate_judge_result(r, "C2")
+    assert out.evidence_code == "INSUFFICIENT_EVIDENCE"

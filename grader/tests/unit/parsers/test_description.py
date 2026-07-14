@@ -290,3 +290,20 @@ class TestRealWorldShapes:
         assert section_present(s, "acceptance_criteria")
         assert section_present(s, "scenarios")
         assert section_present(s, "risks")
+
+
+def test_extract_sections_h1_markdown() -> None:
+    from nolte_grader.parsers.description import extract_sections
+    text = "# Business Objective\n\nGrow revenue.\n\n# Acceptance Criteria\n\n- it works"
+    s = extract_sections(text)
+    assert s["business_objective"] == "Grow revenue."
+    assert s["acceptance_criteria"] == "- it works"
+
+
+def test_extract_sections_jira_wiki_markup() -> None:
+    # Changelog description snapshots use Jira wiki markup (h1. / h2.).
+    from nolte_grader.parsers.description import extract_sections
+    text = "h1. Business Objective\n\nGrow revenue.\n\nh2. Acceptance Criteria\n\n- it works"
+    s = extract_sections(text)
+    assert s["business_objective"] == "Grow revenue."
+    assert s["acceptance_criteria"] == "- it works"
