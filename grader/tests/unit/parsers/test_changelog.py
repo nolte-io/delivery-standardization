@@ -285,12 +285,39 @@ class TestSpecApproverAtReadyTransition:
         assert cl.spec_approver_at_ready_transition("Spec Approver") is None
 
     def test_returns_none_when_approver_field_not_in_same_entry(self) -> None:
+        # Approver set *after* the commitment transition is retroactive → not credited.
         histories = [
             _history("h1", "2026-03-13T10:00:00Z", items=[_status_item("Done Specifying", "In Implementation")]),
             _history("h2", "2026-03-13T11:00:00Z", items=[_field_item("Spec Approver", None, "hector-id")]),
         ]
         cl = parse_changelog(histories)
         assert cl.spec_approver_at_ready_transition("Spec Approver") is None
+
+    def test_returns_accountid_when_set_seconds_before_commit_in_separate_entry(self) -> None:
+        # Mirrors real Jira: the approver edit and the status transition land in
+        # separate changelog entries a few seconds apart, with the accountId in
+        # the changelog `to` field and the display name in `toString`.
+        histories = [
+            _history(
+                "h1",
+                "2026-05-20T09:51:39Z",
+                items=[{
+                    "field": "Spec Approver",
+                    "fieldtype": "custom",
+                    "from": "62701-yanna",
+                    "fromString": "Yanna Lopes",
+                    "to": "5c005-dulce",
+                    "toString": "Dulce Hernandez Cruz",
+                }],
+            ),
+            _history(
+                "h2",
+                "2026-05-20T09:51:42Z",
+                items=[_status_item("Done Specifying", "In Implementation")],
+            ),
+        ]
+        cl = parse_changelog(histories)
+        assert cl.spec_approver_at_ready_transition("Spec Approver") == "5c005-dulce"
 
 
 # ---------------------------------------------------------------------------

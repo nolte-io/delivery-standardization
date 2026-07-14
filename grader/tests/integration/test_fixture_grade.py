@@ -20,7 +20,7 @@ from nolte_grader.core.models import IssueGrade, Verdict
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 SNAPSHOTS = Path(__file__).parent / "snapshots"
 
-_JUDGE_ONLY_DIMS = frozenset({"Y1", "Y2", "U9", "U11", "C2", "D2", "D3"})
+_JUDGE_ONLY_DIMS = frozenset({"Y1", "Y2", "U9", "U11", "C2", "D2"})
 
 _FIXTURE_CONFIG: dict[str, Any] = {
     "jira": {
@@ -40,7 +40,7 @@ _FIXTURE_CONFIG: dict[str, Any] = {
             "Y1", "Y2", "Y3", "Y4", "Y5", "Y6",
             "U7", "U8", "U9", "U10", "U11", "U12",
             "C1", "C2", "C3",
-            "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
+            "D1", "D2", "D4", "D9", "D10",
         ]
     },
     "thresholds": {
@@ -80,11 +80,12 @@ _FIXTURE_CONFIG: dict[str, Any] = {
     "teams": {"default": {"size": 5}, "per_project": {}},
 }
 
-_ALL_25_DIMS = {
+# NOS-164: D3, D5, D6, D7, D8 removed → 20 active dimensions.
+_ALL_ACTIVE_DIMS = {
     "Y1", "Y2", "Y3", "Y4", "Y5", "Y6",
     "U7", "U8", "U9", "U10", "U11", "U12",
     "C1", "C2", "C3",
-    "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
+    "D1", "D2", "D4", "D9", "D10",
 }
 
 
@@ -165,8 +166,8 @@ class TestBBIT495Structure:
     def test_spec_approver_set(self, grade_495: IssueGrade) -> None:
         assert grade_495.spec_approver == "hector-id"
 
-    def test_all_25_dimensions_present(self, grade_495: IssueGrade) -> None:
-        assert set(grade_495.dimensions.keys()) == _ALL_25_DIMS
+    def test_all_active_dimensions_present(self, grade_495: IssueGrade) -> None:
+        assert set(grade_495.dimensions.keys()) == _ALL_ACTIVE_DIMS
 
     def test_dimension_result_shape(self, grade_495: IssueGrade) -> None:
         for code, r in grade_495.dimensions.items():
@@ -181,7 +182,7 @@ class TestBBIT495Verdicts:
         "Y3", "Y4", "Y5", "Y6",
         "U7", "U8", "U12",
         "C1", "C3",
-        "D1", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
+        "D1", "D4", "D9", "D10",
     ])
     def test_deterministic_dim_passes(self, grade_495: IssueGrade, code: str) -> None:
         r = grade_495.dimensions[code]
@@ -241,8 +242,8 @@ class TestBBIT501Structure:
     def test_spec_approver_absent(self, grade_501: IssueGrade) -> None:
         assert grade_501.spec_approver is None
 
-    def test_all_25_dimensions_present(self, grade_501: IssueGrade) -> None:
-        assert set(grade_501.dimensions.keys()) == _ALL_25_DIMS
+    def test_all_active_dimensions_present(self, grade_501: IssueGrade) -> None:
+        assert set(grade_501.dimensions.keys()) == _ALL_ACTIVE_DIMS
 
     def test_config_hash_present(self, grade_501: IssueGrade) -> None:
         assert grade_501.config_hash.startswith("sha256:")
@@ -258,9 +259,6 @@ class TestBBIT501Failures:
         ("U12", "RISKS_EMPTY_OR_MISSING"),
         ("C3", "APPROVER_FIELD_EMPTY"),
         ("D1", "SUBTASKS_CREATED_PRE_COMMIT"),
-        ("D5", "TEST_SUBTASK_MISSING"),
-        ("D6", "DEPLOY_REFERENCE_EMPTY"),
-        ("D8", "CYCLE_TIME_EXCEEDS_NORM"),
         ("D10", "BACKWARD_TRANSITION_DETECTED"),
     ])
     def test_dim_fails(self, grade_501: IssueGrade, code: str, expected_evidence: str) -> None:
@@ -272,7 +270,7 @@ class TestBBIT501Failures:
             f"{code}: expected {expected_evidence!r} but got {r.evidence_code!r}"
         )
 
-    @pytest.mark.parametrize("code", ["Y4", "U8", "C1", "D4", "D7", "D9"])
+    @pytest.mark.parametrize("code", ["Y4", "U8", "C1", "D4", "D9"])
     def test_dim_passes(self, grade_501: IssueGrade, code: str) -> None:
         r = grade_501.dimensions[code]
         assert r.verdict == Verdict.PASS, (

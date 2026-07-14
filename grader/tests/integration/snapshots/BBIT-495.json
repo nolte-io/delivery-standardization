@@ -38,7 +38,7 @@
       "code": "Y5",
       "verdict": "PASS",
       "evidence_code": "PRODUCTION_REFERENCE_PRESENT_AT_DONE",
-      "rationale": "Production Release Reference populated with non-staging reference at Done.",
+      "rationale": "Production Release Reference populated at Done.",
       "quotes": [],
       "recommended_type": null,
       "model": null,
@@ -49,7 +49,7 @@
       "code": "Y6",
       "verdict": "PASS",
       "evidence_code": "CYCLE_TIME_WITHIN_LIMIT",
-      "rationale": "Cycle time 6.2 days within 7-day limit.",
+      "rationale": "Cycle time 5 business days within 7-day limit.",
       "quotes": [],
       "recommended_type": null,
       "model": null,
@@ -144,50 +144,6 @@
       "prompt_version": null,
       "cached": false
     },
-    "D5": {
-      "code": "D5",
-      "verdict": "PASS",
-      "evidence_code": "TEST_SUBTASK_CLOSED_WITH_CI_LINK",
-      "rationale": "Test sub-task closed with CI run link present.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D6": {
-      "code": "D6",
-      "verdict": "PASS",
-      "evidence_code": "DEPLOY_REFERENCE_PRESENT",
-      "rationale": "Production Release Reference populated with non-local reference.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D7": {
-      "code": "D7",
-      "verdict": "PASS",
-      "evidence_code": "WIP_WITHIN_LIMITS",
-      "rationale": "WIP limits respected throughout In Implementation.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D8": {
-      "code": "D8",
-      "verdict": "PASS",
-      "evidence_code": "CYCLE_TIME_WITHIN_NORM",
-      "rationale": "Cycle time 6.2 days within 7-day norm.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
     "D9": {
       "code": "D9",
       "verdict": "PASS",
@@ -223,17 +179,6 @@
     },
     "D2": {
       "code": "D2",
-      "verdict": "NOT_APPLICABLE",
-      "evidence_code": "JUDGE_NOT_YET_IMPLEMENTED",
-      "rationale": "Judge evaluation not wired in this build.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D3": {
-      "code": "D3",
       "verdict": "NOT_APPLICABLE",
       "evidence_code": "JUDGE_NOT_YET_IMPLEMENTED",
       "rationale": "Judge evaluation not wired in this build.",
@@ -293,5 +238,5 @@
   "downstream_overall": "PASS",
   "story_overall": "PASS",
   "flags": [],
-  "config_hash": "sha256:b9df926f1333d6299b93c45ac40eb0bff11939df98fdb7f87485b69d22dac1c2"
+  "config_hash": "sha256:116429281e127ff4f9fc0b270483bf32ec3b72834aced87ba527d0f8f46ba19f"
 }

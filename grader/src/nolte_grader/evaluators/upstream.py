@@ -7,7 +7,7 @@ judge runner (commit 7).
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from nolte_grader.core.models import DimensionResult, Verdict
@@ -143,11 +143,10 @@ def eval_y5(
     if reference_added_after_done:
         return _r("Y5", Verdict.FAIL, "PRODUCTION_REFERENCE_POST_DONE",
                   "Production Release Reference populated after Done transition.")
-    if _STAGING_RE.search(production_reference):
-        return _r("Y5", Verdict.FAIL, "PRODUCTION_REFERENCE_STAGING_ONLY",
-                  "Production Release Reference contains staging/dev indicator.")
+    # NOS-164: any non-empty link is valid evidence. The staging/dev/test/QA/UAT
+    # regex check was removed — a staging URL passes.
     return _r("Y5", Verdict.PASS, "PRODUCTION_REFERENCE_PRESENT_AT_DONE",
-              "Production Release Reference populated with non-staging reference at Done.")
+              "Production Release Reference populated at Done.")
 
 
 # ---------------------------------------------------------------------------
@@ -155,21 +154,46 @@ def eval_y5(
 # ---------------------------------------------------------------------------
 
 
+def _business_days_between(start: datetime, end: datetime) -> int:
+    """Count business days (Mon-Fri) in the half-open interval [start, end).
+
+    Weekends are excluded; public holidays are not (NOS-164: acceptable for now).
+    Matches ``numpy.busday_count`` semantics. Returns 0 when end <= start.
+    """
+    start_date = start.date()
+    end_date = end.date()
+    if end_date <= start_date:
+        return 0
+    count = 0
+    cur = start_date
+    while cur < end_date:
+        if cur.weekday() < 5:  # Mon=0 .. Fri=4
+            count += 1
+        cur += timedelta(days=1)
+    return count
+
+
 def eval_y6(
-    commit_ts: datetime | None,
+    impl_entry_ts: datetime | None,
     done_ts: datetime | None,
     threshold_days: int = 7,
 ) -> DimensionResult:
-    """Y6 — In Implementation → Done elapsed time ≤ threshold."""
-    if commit_ts is None or done_ts is None:
+    """Y6 — In Implementation → Done elapsed **business** days ≤ threshold.
+
+    NOS-164: elapsed time is counted in business days (Mon-Fri, weekends
+    excluded) and the start point is the transition *into* In Implementation
+    (``impl_entry_ts``), not the Done Specifying timestamp. The end point
+    remains the Done transition. The threshold is 7 business days.
+    """
+    if impl_entry_ts is None or done_ts is None:
         return _r("Y6", Verdict.NOT_APPLICABLE, "NOT_APPLICABLE",
                   "No complete In Implementation → Done window; Y6 not applicable.")
-    elapsed = (done_ts - commit_ts).total_seconds() / 86400
+    elapsed = _business_days_between(impl_entry_ts, done_ts)
     if elapsed <= threshold_days:
         return _r("Y6", Verdict.PASS, "CYCLE_TIME_WITHIN_LIMIT",
-                  f"Cycle time {elapsed:.1f} days within {threshold_days}-day limit.")
+                  f"Cycle time {elapsed} business days within {threshold_days}-day limit.")
     return _r("Y6", Verdict.FAIL, "CYCLE_TIME_EXCEEDS_LIMIT",
-              f"Cycle time {elapsed:.1f} days exceeds {threshold_days}-day limit.")
+              f"Cycle time {elapsed} business days exceeds {threshold_days}-day limit.")
 
 
 # ---------------------------------------------------------------------------

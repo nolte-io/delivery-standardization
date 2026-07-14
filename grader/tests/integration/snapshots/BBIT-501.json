@@ -49,7 +49,7 @@
       "code": "Y6",
       "verdict": "FAIL",
       "evidence_code": "CYCLE_TIME_EXCEEDS_LIMIT",
-      "rationale": "Cycle time 13.3 days exceeds 7-day limit.",
+      "rationale": "Cycle time 9 business days exceeds 7-day limit.",
       "quotes": [],
       "recommended_type": null,
       "model": null,
@@ -144,50 +144,6 @@
       "prompt_version": null,
       "cached": false
     },
-    "D5": {
-      "code": "D5",
-      "verdict": "FAIL",
-      "evidence_code": "TEST_SUBTASK_MISSING",
-      "rationale": "No test sub-task matching title convention found.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D6": {
-      "code": "D6",
-      "verdict": "FAIL",
-      "evidence_code": "DEPLOY_REFERENCE_EMPTY",
-      "rationale": "Production Release Reference field empty at Done Implementing.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D7": {
-      "code": "D7",
-      "verdict": "PASS",
-      "evidence_code": "WIP_WITHIN_LIMITS",
-      "rationale": "WIP limits respected throughout In Implementation.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D8": {
-      "code": "D8",
-      "verdict": "FAIL",
-      "evidence_code": "CYCLE_TIME_EXCEEDS_NORM",
-      "rationale": "Cycle time 13.3 days exceeds 7-day norm.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
     "D9": {
       "code": "D9",
       "verdict": "PASS",
@@ -223,17 +179,6 @@
     },
     "D2": {
       "code": "D2",
-      "verdict": "NOT_APPLICABLE",
-      "evidence_code": "JUDGE_NOT_YET_IMPLEMENTED",
-      "rationale": "Judge evaluation not wired in this build.",
-      "quotes": [],
-      "recommended_type": null,
-      "model": null,
-      "prompt_version": null,
-      "cached": false
-    },
-    "D3": {
-      "code": "D3",
       "verdict": "NOT_APPLICABLE",
       "evidence_code": "JUDGE_NOT_YET_IMPLEMENTED",
       "rationale": "Judge evaluation not wired in this build.",
@@ -293,5 +238,5 @@
   "downstream_overall": "FAIL",
   "story_overall": "FAIL",
   "flags": [],
-  "config_hash": "sha256:b9df926f1333d6299b93c45ac40eb0bff11939df98fdb7f87485b69d22dac1c2"
+  "config_hash": "sha256:116429281e127ff4f9fc0b270483bf32ec3b72834aced87ba527d0f8f46ba19f"
 }

@@ -146,20 +146,17 @@ class TestEvalY5:
 
     @pytest.mark.parametrize("url", [
         "https://staging.example.com/release",
-        "https://stage.example.com",
         "https://dev.example.com/v2",
         "https://test.example.com",
         "https://qa.example.com",
-        "https://uat.example.com",
-        "https://preprod.example.com",
-        "https://pre-prod.example.com",
         "http://localhost:3000",
-        "http://127.0.0.1:8080",
     ])
-    def test_staging_url_fails(self, url: str) -> None:
+    def test_staging_url_passes(self, url: str) -> None:
+        # NOS-164: any non-empty link is valid evidence — the staging/dev/test
+        # regex was removed, so these now PASS.
         r = eval_y5(url, ts(2026, 3, 22))
-        assert r.verdict == Verdict.FAIL
-        assert r.evidence_code == "PRODUCTION_REFERENCE_STAGING_ONLY"
+        assert r.verdict == Verdict.PASS
+        assert r.evidence_code == "PRODUCTION_REFERENCE_PRESENT_AT_DONE"
 
     def test_valid_production_url_passes(self) -> None:
         r = eval_y5("https://prod.example.com/v1.2.3", ts(2026, 3, 22))
@@ -181,7 +178,9 @@ class TestEvalY5:
 
 
 class TestEvalY6:
-    def test_no_commit_ts_returns_not_applicable(self) -> None:
+    # NOS-164: Y6 counts business days (Mon–Fri) from the In Implementation
+    # entry to Done. Threshold is 7 business days.
+    def test_no_impl_ts_returns_not_applicable(self) -> None:
         r = eval_y6(None, ts(2026, 3, 22))
         assert r.verdict == Verdict.NOT_APPLICABLE
 
@@ -193,26 +192,31 @@ class TestEvalY6:
         r = eval_y6(None, None)
         assert r.verdict == Verdict.NOT_APPLICABLE
 
-    def test_exactly_7_days_passes(self) -> None:
-        r = eval_y6(ts(2026, 3, 15), ts(2026, 3, 22), threshold_days=7)
+    def test_weekend_excluded(self) -> None:
+        # Fri 2026-07-03 → Mon 2026-07-06 = 1 business day (Sat/Sun excluded).
+        r = eval_y6(ts(2026, 7, 3), ts(2026, 7, 6), threshold_days=7)
+        assert r.verdict == Verdict.PASS
+        assert "1 business day" in r.rationale
+
+    def test_seven_business_days_passes(self) -> None:
+        # Mon 2026-03-02 → Wed 2026-03-11 = 7 business days.
+        r = eval_y6(ts(2026, 3, 2), ts(2026, 3, 11), threshold_days=7)
         assert r.verdict == Verdict.PASS
         assert r.evidence_code == "CYCLE_TIME_WITHIN_LIMIT"
 
-    def test_6_days_passes(self) -> None:
-        r = eval_y6(ts(2026, 3, 15), ts(2026, 3, 21), threshold_days=7)
-        assert r.verdict == Verdict.PASS
-
-    def test_8_days_fails(self) -> None:
-        r = eval_y6(ts(2026, 3, 15), ts(2026, 3, 23), threshold_days=7)
+    def test_nine_business_days_fails(self) -> None:
+        # Mon 2026-03-02 → Fri 2026-03-13 = 9 business days.
+        r = eval_y6(ts(2026, 3, 2), ts(2026, 3, 13), threshold_days=7)
         assert r.verdict == Verdict.FAIL
         assert r.evidence_code == "CYCLE_TIME_EXCEEDS_LIMIT"
 
     def test_custom_threshold(self) -> None:
-        r = eval_y6(ts(2026, 3, 15), ts(2026, 3, 20), threshold_days=4)
+        # Mon 2026-03-02 → Mon 2026-03-09 = 5 business days; threshold 4 → FAIL.
+        r = eval_y6(ts(2026, 3, 2), ts(2026, 3, 9), threshold_days=4)
         assert r.verdict == Verdict.FAIL
 
     def test_same_day_passes(self) -> None:
-        r = eval_y6(ts(2026, 3, 15, 8), ts(2026, 3, 15, 16), threshold_days=7)
+        r = eval_y6(ts(2026, 3, 2, 8), ts(2026, 3, 2, 16), threshold_days=7)
         assert r.verdict == Verdict.PASS
 
 

@@ -49,7 +49,13 @@ for _canon, _aliases in _SECTION_ALIASES.items():
             (re.compile(r"^" + re.escape(_alias) + r"(\b|$)", re.IGNORECASE), _canon)
         )
 
-_HEADING_RE = re.compile(r"^## (.+)$", re.MULTILINE)
+# Match section headings in every form a Nolte description can arrive in:
+#   - markdown ``# Business Objective`` (H1-H6) — literal markdown in the field,
+#   - ADF heading nodes, which adf_to_text normalizes to ``## ...``,
+#   - Jira wiki markup ``h1. Business Objective`` — the form the CHANGELOG stores
+#     historical description snapshots in (used by Y3/C2/U7 at commitment time).
+# Single capture group = the heading text.
+_HEADING_RE = re.compile(r"^(?:#{1,6}|h[1-6]\.)[ \t]+(.+?)[ \t]*$", re.MULTILINE)
 
 SECTION_KEYS = (
     "business_objective",
